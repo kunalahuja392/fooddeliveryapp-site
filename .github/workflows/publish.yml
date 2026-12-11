@@ -1,0 +1,67 @@
+# Publishes fooddeliveryapp.branditudeglobal.com.
+# This repo holds no app code: every run copies web/ from kunalahuja392/branditude-growth-plan
+# (the same site as scale.branditudeglobal.com), adds this domain, and deploys it to GitHub Pages.
+# On a fooddeliveryapp.* address the home page opens the restaurant ordering page, and /r/<name> opens each restaurant's ordering app.
+# Runs every 15 minutes and only redeploys when the main repo has a new commit; "Run workflow" forces it.
+name: Publish food delivery site
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Latest commit of the main app
+        id: src
+        run: echo "sha=$(git ls-remote https://github.com/kunalahuja392/branditude-growth-plan refs/heads/main | cut -f1)" >> "$GITHUB_OUTPUT"
+      - name: Already published?
+        id: seen
+        uses: actions/cache/restore@v4
+        with:
+          path: .published
+          key: published-${{ steps.src.outputs.sha }}
+          lookup-only: true
+      - name: Get the site
+        if: steps.seen.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+        uses: actions/checkout@v4
+        with:
+          repository: kunalahuja392/branditude-growth-plan
+          ref: ${{ steps.src.outputs.sha }}
+          path: app
+      - name: Point it at this domain
+        if: steps.seen.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+        run: echo "fooddeliveryapp.branditudeglobal.com" > app/web/CNAME
+      - uses: actions/configure-pages@v5
+        if: steps.seen.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.seen.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+        with:
+          path: app/web
+      - id: deployment
+        if: steps.seen.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+        uses: actions/deploy-pages@v4
+      - name: Remember this commit
+        if: steps.seen.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+        run: mkdir -p .published && echo "${{ steps.src.outputs.sha }}" > .published/sha
+      - uses: actions/cache/save@v4
+        if: steps.seen.outputs.cache-hit != 'true'
+        with:
+          path: .published
+          key: published-${{ steps.src.outputs.sha }}
